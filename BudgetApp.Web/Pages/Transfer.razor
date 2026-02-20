@@ -1,0 +1,202 @@
+@page "/transfer"
+@using BudgetApp.Domain
+@using BudgetApp.Infrastructure
+@using Microsoft.EntityFrameworkCore
+@inject BudgetDbContext DbContext
+@inject NavigationManager Navigation
+
+<PageTitle>Transfer Money</PageTitle>
+
+<div class="container mt-4">
+    <div class="row">
+        <div class="col-md-6 offset-md-3">
+            <div class="card">
+                <div class="card-header">
+                    <h3>Transfer Money Between Accounts</h3>
+                </div>
+                <div class="card-body">
+                    <EditForm Model="@transferModel" OnValidSubmit="@HandleSubmit">
+                        <div class="mb-3">
+                            <label class="form-label">From Account</label>
+                            <InputSelect class="form-select" @bind-Value="transferModel.FromAccountId">
+                                <option value="">Select Account</option>
+                                @foreach (var account in accounts)
+                                {
+                                    <option value="@account.Id">
+                                        @account.Name - Balance: @GetBalance(account.Id).ToString("C")
+                                    </option>
+                                }
+                            </InputSelect>
+                        </div>
+
+                        <div class="text-center mb-3">
+                            <i class="bi bi-arrow-down-circle" style="font-size: 2rem; color: #0d6efd;"></i>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label">To Account</label>
+                            <InputSelect class="form-select" @bind-Value="transferModel.ToAccountId">
+                                <option value="">Select Account</option>
+                                @foreach (var account in accounts)
+                                {
+                                    <option value="@account.Id">
+                                        @account.Name - Balance: @GetBalance(account.Id).ToString("C")
+                                    </option>
+                                }
+                            </InputSelect>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label">Amount</label>
+                            <InputNumber class="form-control" @bind-Value="transferModel.Amount" placeholder="0.00" />
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label">Date</label>
+                            <InputDate class="form-control" @bind-Value="transferModel.Date" />
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label">Category (Optional)</label>
+                            <InputSelect class="form-select" @bind-Value="transferModel.CategoryId">
+                                <option value="">Select Category</option>
+                                @foreach (var category in categories)
+                                {
+                                    <option value="@category.Id">@category.Name</option>
+                                }
+                            </InputSelect>
+                            <small class="form-text text-muted">Used for tracking transfer purposes</small>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label">Description</label>
+                            <InputText class="form-control" @bind-Value="transferModel.Description" placeholder="e.g., Monthly savings transfer" />
+                        </div>
+
+                        @if (!string.IsNullOrEmpty(errorMessage))
+                        {
+                            <div class="alert alert-danger">
+                                @errorMessage
+                            </div>
+                        }
+
+                        <div class="d-grid gap-2">
+                            <button type="submit" class="btn btn-primary btn-lg">
+                                <i class="bi bi-arrow-left-right"></i> Transfer @transferModel.Amount.ToString("C")
+                            </button>
+                            <button type="button" class="btn btn-secondary" @onclick="Cancel">
+                                <i class="bi bi-x-circle"></i> Cancel
+                            </button>
+                        </div>
+                    </EditForm>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    private TransferModel transferModel = new() { Date = DateTime.UtcNow.Date };
+    private List<Account> accounts = new();
+    private List<Category> categories = new();
+    private List<Transaction> transactions = new();
+    private string errorMessage = string.Empty;
+
+    protected override async Task OnInitializedAsync()
+    {
+        accounts = await DbContext.Accounts.ToListAsync();
+        categories = await DbContext.Categories.ToListAsync();
+        transactions = await DbContext.Transactions.ToListAsync();
+    }
+
+    private decimal GetBalance(Guid accountId)
+    {
+        var account = accounts.FirstOrDefault(a => a.Id == accountId);
+        if (account == null) return 0;
+
+        var transactionSum = transactions.Where(t => t.AccountId == accountId).Sum(t => t.Amount);
+        return account.StartingBalance + transactionSum;
+    }
+
+    private async Task HandleSubmit()
+    {
+        errorMessage = string.Empty;
+
+        // Validation
+        if (transferModel.FromAccountId == Guid.Empty || transferModel.ToAccountId == Guid.Empty)
+        {
+            errorMessage = "Please select both accounts.";
+            return;
+        }
+
+        if (transferModel.FromAccountId == transferModel.ToAccountId)
+        {
+            errorMessage = "Cannot transfer to the same account.";
+            return;
+        }
+
+        if (transferModel.Amount <= 0)
+        {
+            errorMessage = "Amount must be greater than zero.";
+            return;
+        }
+
+        // Get a default category if none selected
+        var categoryId = transferModel.CategoryId;
+        if (categoryId == Guid.Empty)
+        {
+            categoryId = categories.FirstOrDefault()?.Id ?? Guid.NewGuid();
+        }
+
+        // Ensure Date is UTC
+        var transferDate = DateTime.SpecifyKind(transferModel.Date, DateTimeKind.Utc);
+
+        // Create debit transaction (from account)
+        var fromTransaction = new Transaction
+        {
+            Id = Guid.NewGuid(),
+            Amount = -transferModel.Amount,
+            Date = transferDate,
+            Description = string.IsNullOrEmpty(transferModel.Description) 
+                ? $"Transfer to {accounts.First(a => a.Id == transferModel.ToAccountId).Name}"
+                : transferModel.Description,
+            AccountId = transferModel.FromAccountId,
+            CategoryId = categoryId,
+            TransactionType = TransactionType.Transfer,
+            Source = TransactionSource.Web,
+            CreatedAt = DateTime.UtcNow
+        };
+
+        // Create credit transaction (to account)
+        var toTransaction = new Transaction
+        {
+            Id = Guid.NewGuid(),
+            Amount = transferModel.Amount,
+            Date = transferDate,
+            Description = string.IsNullOrEmpty(transferModel.Description)
+                ? $"Transfer from {accounts.First(a => a.Id == transferModel.FromAccountId).Name}"
+                : transferModel.Description,
+            AccountId = transferModel.ToAccountId,
+            CategoryId = categoryId,
+            TransactionType = TransactionType.Transfer,
+            Source = TransactionSource.Web,
+            CreatedAt = DateTime.UtcNow
+        };
+
+        DbContext.Transactions.AddRange(fromTransaction, toTransaction);
+        await DbContext.SaveChangesAsync();
+        Navigation.NavigateTo("/");
+    }
+
+    private void Cancel() => Navigation.NavigateTo("/");
+
+    private class TransferModel
+    {
+        public Guid FromAccountId { get; set; }
+        public Guid ToAccountId { get; set; }
+        public decimal Amount { get; set; }
+        public DateTime Date { get; set; }
+        public Guid CategoryId { get; set; }
+        public string Description { get; set; } = string.Empty;
+    }
+}

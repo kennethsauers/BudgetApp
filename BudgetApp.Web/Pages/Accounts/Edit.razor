@@ -1,0 +1,116 @@
+@page "/accounts/edit/{id:guid}"
+@using BudgetApp.Domain
+@using BudgetApp.Infrastructure
+@using Microsoft.EntityFrameworkCore
+@inject BudgetDbContext DbContext
+@inject NavigationManager Navigation
+
+<PageTitle>Edit Account</PageTitle>
+
+<div class="container mt-4">
+    <div class="row">
+        <div class="col-md-6 offset-md-3">
+            <div class="card">
+                <div class="card-header">
+                    <h3>Edit Account</h3>
+                </div>
+                <div class="card-body">
+                    @if (account == null)
+                    {
+                        <p>Loading...</p>
+                    }
+                    else
+                    {
+                        <EditForm Model="@account" OnValidSubmit="@HandleSubmit">
+                            <div class="mb-3">
+                                <label class="form-label">Account Name</label>
+                                <InputText class="form-control" @bind-Value="account.Name" />
+                            </div>
+
+                            <div class="mb-3">
+                                <label class="form-label">Account Type</label>
+                                <input type="text" class="form-control" value="@account.Type" disabled />
+                                <small class="form-text text-muted">Type cannot be changed</small>
+                            </div>
+
+                            <div class="mb-3">
+                                <label class="form-label">Starting Balance</label>
+                                <input type="text" class="form-control" value="@account.StartingBalance.ToString("C")" disabled />
+                                <small class="form-text text-muted">Starting balance cannot be changed</small>
+                            </div>
+
+                            <div class="mb-3">
+                                <label class="form-label">Current Balance</label>
+                                <input type="text" class="form-control" value="@currentBalance.ToString("C")" disabled />
+                            </div>
+
+                            @if (!string.IsNullOrEmpty(errorMessage))
+                            {
+                                <div class="alert alert-danger">
+                                    @errorMessage
+                                </div>
+                            }
+
+                            <div class="d-grid gap-2">
+                                <button type="submit" class="btn btn-primary">
+                                    <i class="bi bi-check-circle"></i> Save Changes
+                                </button>
+                                <button type="button" class="btn btn-secondary" @onclick="Cancel">
+                                    <i class="bi bi-x-circle"></i> Cancel
+                                </button>
+                            </div>
+                        </EditForm>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter]
+    public Guid Id { get; set; }
+
+    private Account? account;
+    private decimal currentBalance;
+    private string errorMessage = string.Empty;
+
+    protected override async Task OnInitializedAsync()
+    {
+        account = await DbContext.Accounts.FindAsync(Id);
+        
+        if (account != null)
+        {
+            var transactions = await DbContext.Transactions
+                .Where(t => t.AccountId == Id)
+                .ToListAsync();
+            currentBalance = account.StartingBalance + transactions.Sum(t => t.Amount);
+        }
+    }
+
+    private async Task HandleSubmit()
+    {
+        if (account == null) return;
+
+        errorMessage = string.Empty;
+
+        if (string.IsNullOrWhiteSpace(account.Name))
+        {
+            errorMessage = "Account name is required.";
+            return;
+        }
+
+        try
+        {
+            account.UpdatedAt = DateTime.UtcNow;
+            await DbContext.SaveChangesAsync();
+            Navigation.NavigateTo("/");
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Error saving account: {ex.Message}";
+        }
+    }
+
+    private void Cancel() => Navigation.NavigateTo("/");
+}

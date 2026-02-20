@@ -1,0 +1,10 @@
+<Solution>
+  <Project Path="BudgetApp.Api/BudgetApp.Api.csproj" />
+  <Project Path="BudgetApp.AppHost/BudgetApp.AppHost.csproj" />
+  <Project Path="BudgetApp.Domain/BudgetApp.Domain.csproj" />
+  <Project Path="BudgetApp.Infrastructure/BudgetApp.Infrastructure.csproj" />
+  <Project Path="BudgetApp.Mcp/BudgetApp.Mcp.csproj" />
+  <Project Path="BudgetApp.Web/BudgetApp.Web.csproj" />
+  <Project Path="BudgetApp.WhatsApp/BudgetApp.WhatsApp.csproj" />
+  <Project Path="BudgetApp.Worker/BudgetApp.Worker.csproj" />
+</Solution>

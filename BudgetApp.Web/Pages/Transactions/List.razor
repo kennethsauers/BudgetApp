@@ -1,0 +1,475 @@
+@page "/transactions"
+@using BudgetApp.Domain
+@using BudgetApp.Infrastructure
+@using Microsoft.EntityFrameworkCore
+@using System.Text
+@using Microsoft.JSInterop
+@using Microsoft.AspNetCore.Components
+@inject BudgetDbContext DbContext
+@inject NavigationManager Navigation
+@inject IJSRuntime JSRuntime
+
+<PageTitle>Transactions</PageTitle>
+
+<div class="container-fluid mt-4">
+    <div class="row mb-4">
+        <div class="col-md-12">
+            <h1>Transactions</h1>
+        </div>
+    </div>
+
+    <!-- Filters -->
+    <div class="card mb-4">
+        <div class="card-header">
+            <h5><i class="bi bi-funnel"></i> Filters</h5>
+        </div>
+        <div class="card-body">
+            <div class="row">
+                <div class="col-md-3">
+                    <label class="form-label">Transaction Type</label>
+                    <select class="form-select" @bind="filterType">
+                        <option value="">All Types</option>
+                        <option value="Income">Income</option>
+                        <option value="Expense">Expense</option>
+                        <option value="Transfer">Transfer</option>
+                    </select>
+                </div>
+
+                <div class="col-md-3">
+                    <label class="form-label">Account</label>
+                    <select class="form-select" @bind="filterAccountId">
+                        <option value="">All Accounts</option>
+                        @foreach (var account in accounts)
+                        {
+                            <option value="@account.Id">@account.Name</option>
+                        }
+                    </select>
+                </div>
+
+                <div class="col-md-3">
+                    <label class="form-label">Category</label>
+                    <select class="form-select" @bind="filterCategoryId">
+                        <option value="">All Categories</option>
+                        @foreach (var category in categories)
+                        {
+                            <option value="@category.Id">@category.Name</option>
+                        }
+                    </select>
+                </div>
+
+                <div class="col-md-3">
+                    <label class="form-label">Source</label>
+                    <select class="form-select" @bind="filterSource">
+                        <option value="">All Sources</option>
+                        <option value="Web">Web</option>
+                        <option value="WhatsApp">WhatsApp</option>
+                        <option value="MCP">MCP</option>
+                    </select>
+                </div>
+            </div>
+
+            <div class="row mt-3">
+                <div class="col-md-3">
+                    <label class="form-label">From Date</label>
+                    <input type="date" class="form-control" @bind="filterFromDate" />
+                </div>
+
+                <div class="col-md-3">
+                    <label class="form-label">To Date</label>
+                    <input type="date" class="form-control" @bind="filterToDate" />
+                </div>
+
+                <div class="col-md-3">
+                    <label class="form-label">Min Amount</label>
+                    <input type="number" class="form-control" @bind="filterMinAmount" placeholder="0.00" step="0.01" />
+                </div>
+
+                <div class="col-md-3">
+                    <label class="form-label">Max Amount</label>
+                    <input type="number" class="form-control" @bind="filterMaxAmount" placeholder="0.00" step="0.01" />
+                </div>
+            </div>
+
+            <div class="row mt-3">
+                <div class="col-md-6">
+                    <label class="form-label">Search Description</label>
+                    <input type="text" class="form-control" @bind="filterDescription" placeholder="Search in description..." />
+                </div>
+
+                <div class="col-md-6 d-flex align-items-end">
+                    <button class="btn btn-primary me-2" @onclick="ApplyFilters">
+                        <i class="bi bi-search"></i> Apply Filters
+                    </button>
+                    <button class="btn btn-secondary me-2" @onclick="ClearFilters">
+                        <i class="bi bi-x-circle"></i> Clear
+                    </button>
+                    <button class="btn btn-success" @onclick="ExportToCsv">
+                        <i class="bi bi-download"></i> Export to CSV
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Summary Stats -->
+    <div class="row mb-4">
+        <div class="col-md-3">
+            <div class="card text-white bg-info">
+                <div class="card-body">
+                    <h6 class="card-title">Total Transactions</h6>
+                    <h4>@filteredTransactions.Count</h4>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="card text-white bg-success">
+                <div class="card-body">
+                    <h6 class="card-title">Total Income</h6>
+                    <h4>@totalIncome.ToString("C")</h4>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="card text-white bg-danger">
+                <div class="card-body">
+                    <h6 class="card-title">Total Expenses</h6>
+                    <h4>@totalExpenses.ToString("C")</h4>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="card text-white bg-primary">
+                <div class="card-body">
+                    <h6 class="card-title">Net Amount</h6>
+                    <h4>
+                        @{
+                            var netAmount = totalIncome - totalExpenses;
+                        }
+                        @if (netAmount < 0)
+                        {
+                            <text>-@Math.Abs(netAmount).ToString("C")</text>
+                        }
+                        else
+                        {
+                            @netAmount.ToString("C")
+                        }
+                    </h4>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Transactions Table -->
+    <div class="card">
+        <div class="card-header d-flex justify-content-between align-items-center">
+            <h5>Transactions (@filteredTransactions.Count)</h5>
+            <button class="btn btn-primary btn-sm" @onclick="@(() => Navigation.NavigateTo("/transactions/add"))">
+                <i class="bi bi-plus-circle"></i> Add Transaction
+            </button>
+        </div>
+        <div class="card-body">
+            @if (filteredTransactions.Any())
+            {
+                <div class="table-responsive">
+                    <table class="table table-striped table-hover">
+                        <thead>
+                            <tr>
+                                <th @onclick="() => SortBy(nameof(Transaction.Date))" style="cursor: pointer;">
+                                    Date <span>@GetSortIcon(nameof(Transaction.Date))</span>
+                                </th>
+                                <th>Description</th>
+                                <th @onclick="() => SortBy(nameof(Transaction.Category))" style="cursor: pointer;">
+                                    Category <span>@GetSortIcon(nameof(Transaction.Category))</span>
+                                </th>
+                                <th @onclick="() => SortBy(nameof(Transaction.Account))" style="cursor: pointer;">
+                                    Account <span>@GetSortIcon(nameof(Transaction.Account))</span>
+                                </th>
+                                <th>Type</th>
+                                <th @onclick="() => SortBy(nameof(Transaction.Amount))" style="cursor: pointer;">
+                                    Amount <span>@GetSortIcon(nameof(Transaction.Amount))</span>
+                                </th>
+                                <th>Source</th>
+                                <th>Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var transaction in filteredTransactions)
+                            {
+                                <tr>
+                                    <td>@transaction.Date.ToShortDateString()</td>
+                                    <td>@transaction.Description</td>
+                                    <td>@transaction.Category?.Name</td>
+                                    <td>@transaction.Account?.Name</td>
+                                    <td>
+                                        <span class="badge @GetTypeBadgeClass(transaction.TransactionType)">
+                                            @transaction.TransactionType
+                                        </span>
+                                    </td>
+                                    <td class="@GetAmountClass(transaction.Amount)">
+                                        <strong>
+                                            @if (transaction.Amount < 0)
+                                            {
+                                                <text>-@Math.Abs(transaction.Amount).ToString("C")</text>
+                                            }
+                                            else
+                                            {
+                                                @transaction.Amount.ToString("C")
+                                            }
+                                        </strong>
+                                    </td>
+                                    <td><small class="text-muted">@transaction.Source</small></td>
+                                    <td>
+                                        <button class="btn btn-sm btn-primary me-1" @onclick="() => EditTransaction(transaction.Id)">
+                                            <i class="bi bi-pencil"></i>
+                                        </button>
+                                        <button class="btn btn-sm btn-danger" @onclick="() => DeleteTransaction(transaction.Id)">
+                                            <i class="bi bi-trash"></i>
+                                        </button>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+            else
+            {
+                <div class="alert alert-info">
+                    <i class="bi bi-info-circle"></i> No transactions found matching your filters.
+                </div>
+            }
+        </div>
+    </div>
+</div>
+
+<ConfirmDialog IsVisible="@showDeleteDialog"
+               Title="Delete Transaction"
+               Message="Are you sure you want to delete this transaction? This action cannot be undone."
+               ConfirmText="Delete"
+               OnConfirm="@ConfirmDelete"
+               OnCancel="@CancelDelete" />
+
+@code {
+    private List<Transaction> allTransactions = new();
+    private List<Transaction> filteredTransactions = new();
+    private List<Account> accounts = new();
+    private List<Category> categories = new();
+
+    // Filters
+    private string filterType = "";
+    private string filterAccountId = "";
+    private string filterCategoryId = "";
+    private string filterSource = "";
+    private DateTime? filterFromDate;
+    private DateTime? filterToDate;
+    private decimal? filterMinAmount;
+    private decimal? filterMaxAmount;
+    private string filterDescription = "";
+
+    // Sorting
+    private string sortColumn = nameof(Transaction.Date);
+    private bool sortAscending = false;
+
+    // Stats
+    private decimal totalIncome;
+    private decimal totalExpenses;
+
+    // Delete dialog
+    private bool showDeleteDialog = false;
+    private Guid? transactionToDelete = null;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadData();
+    }
+
+    private async Task LoadData()
+    {
+        allTransactions = await DbContext.Transactions
+            .Include(t => t.Category)
+            .Include(t => t.Account)
+            .OrderByDescending(t => t.Date)
+            .ToListAsync();
+
+        accounts = await DbContext.Accounts.ToListAsync();
+        categories = await DbContext.Categories.ToListAsync();
+
+        ApplyFilters();
+    }
+
+    private void ApplyFilters()
+    {
+        var query = allTransactions.AsEnumerable();
+
+        // Type filter
+        if (!string.IsNullOrEmpty(filterType))
+        {
+            if (Enum.TryParse<TransactionType>(filterType, out var type))
+            {
+                query = query.Where(t => t.TransactionType == type);
+            }
+        }
+
+        // Account filter
+        if (!string.IsNullOrEmpty(filterAccountId) && Guid.TryParse(filterAccountId, out var accountId))
+        {
+            query = query.Where(t => t.AccountId == accountId);
+        }
+
+        // Category filter
+        if (!string.IsNullOrEmpty(filterCategoryId) && Guid.TryParse(filterCategoryId, out var categoryId))
+        {
+            query = query.Where(t => t.CategoryId == categoryId);
+        }
+
+        // Source filter
+        if (!string.IsNullOrEmpty(filterSource))
+        {
+            if (Enum.TryParse<TransactionSource>(filterSource, out var source))
+            {
+                query = query.Where(t => t.Source == source);
+            }
+        }
+
+        // Date range filter
+        if (filterFromDate.HasValue)
+        {
+            query = query.Where(t => t.Date.Date >= filterFromDate.Value.Date);
+        }
+
+        if (filterToDate.HasValue)
+        {
+            query = query.Where(t => t.Date.Date <= filterToDate.Value.Date);
+        }
+
+        // Amount range filter
+        if (filterMinAmount.HasValue)
+        {
+            query = query.Where(t => Math.Abs(t.Amount) >= filterMinAmount.Value);
+        }
+
+        if (filterMaxAmount.HasValue)
+        {
+            query = query.Where(t => Math.Abs(t.Amount) <= filterMaxAmount.Value);
+        }
+
+        // Description search
+        if (!string.IsNullOrWhiteSpace(filterDescription))
+        {
+            query = query.Where(t => t.Description.Contains(filterDescription, StringComparison.OrdinalIgnoreCase));
+        }
+
+        // Apply sorting
+        query = sortColumn switch
+        {
+            nameof(Transaction.Date) => sortAscending ? query.OrderBy(t => t.Date) : query.OrderByDescending(t => t.Date),
+            nameof(Transaction.Amount) => sortAscending ? query.OrderBy(t => t.Amount) : query.OrderByDescending(t => t.Amount),
+            nameof(Transaction.Category) => sortAscending ? query.OrderBy(t => t.Category?.Name) : query.OrderByDescending(t => t.Category?.Name),
+            nameof(Transaction.Account) => sortAscending ? query.OrderBy(t => t.Account?.Name) : query.OrderByDescending(t => t.Account?.Name),
+            _ => query.OrderByDescending(t => t.Date)
+        };
+
+        filteredTransactions = query.ToList();
+
+        // Calculate stats
+        totalIncome = filteredTransactions.Where(t => t.Amount > 0).Sum(t => t.Amount);
+        totalExpenses = Math.Abs(filteredTransactions.Where(t => t.Amount < 0).Sum(t => t.Amount));
+    }
+
+    private void ClearFilters()
+    {
+        filterType = "";
+        filterAccountId = "";
+        filterCategoryId = "";
+        filterSource = "";
+        filterFromDate = null;
+        filterToDate = null;
+        filterMinAmount = null;
+        filterMaxAmount = null;
+        filterDescription = "";
+        ApplyFilters();
+    }
+
+    private void SortBy(string column)
+    {
+        if (sortColumn == column)
+        {
+            sortAscending = !sortAscending;
+        }
+        else
+        {
+            sortColumn = column;
+            sortAscending = true;
+        }
+        ApplyFilters();
+    }
+
+    private MarkupString GetSortIcon(string column)
+    {
+        if (sortColumn != column) return (MarkupString)"";
+        return (MarkupString)(sortAscending ? "&uarr;" : "&darr;");
+    }
+
+    private async Task ExportToCsv()
+    {
+        var csv = new StringBuilder();
+        csv.AppendLine("Date,Description,Category,Account,Type,Amount,Source");
+
+        foreach (var transaction in filteredTransactions)
+        {
+            csv.AppendLine($"\"{transaction.Date:yyyy-MM-dd}\",\"{EscapeCsv(transaction.Description)}\",\"{EscapeCsv(transaction.Category?.Name ?? "")}\",\"{EscapeCsv(transaction.Account?.Name ?? "")}\",\"{transaction.TransactionType}\",\"{transaction.Amount}\",\"{transaction.Source}\"");
+        }
+
+        var fileName = $"transactions_{DateTime.Now:yyyyMMdd_HHmmss}.csv";
+        var bytes = Encoding.UTF8.GetBytes(csv.ToString());
+        var base64 = Convert.ToBase64String(bytes);
+
+        await JSRuntime.InvokeVoidAsync("downloadFile", fileName, base64);
+    }
+
+    private string EscapeCsv(string value)
+    {
+        if (string.IsNullOrEmpty(value)) return "";
+        return value.Replace("\"", "\"\"");
+    }
+
+    private string GetTypeBadgeClass(TransactionType type) => type switch
+    {
+        TransactionType.Income => "bg-success",
+        TransactionType.Expense => "bg-danger",
+        TransactionType.Transfer => "bg-info",
+        _ => "bg-secondary"
+    };
+
+    private string GetAmountClass(decimal amount) => amount >= 0 ? "text-success" : "text-danger";
+
+    private void EditTransaction(Guid id) => Navigation.NavigateTo($"/transactions/edit/{id}");
+
+    private void DeleteTransaction(Guid id)
+    {
+        transactionToDelete = id;
+        showDeleteDialog = true;
+    }
+
+    private async Task ConfirmDelete()
+    {
+        if (transactionToDelete.HasValue)
+        {
+            var transaction = await DbContext.Transactions.FindAsync(transactionToDelete.Value);
+            if (transaction != null)
+            {
+                DbContext.Transactions.Remove(transaction);
+                await DbContext.SaveChangesAsync();
+                await LoadData();
+            }
+        }
+        showDeleteDialog = false;
+        transactionToDelete = null;
+    }
+
+    private void CancelDelete()
+    {
+        showDeleteDialog = false;
+        transactionToDelete = null;
+    }
+}

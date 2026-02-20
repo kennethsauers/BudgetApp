@@ -1,0 +1,195 @@
+@page "/transactions/edit/{id:guid}"
+@using BudgetApp.Domain
+@using BudgetApp.Infrastructure
+@using Microsoft.EntityFrameworkCore
+@inject BudgetDbContext DbContext
+@inject NavigationManager Navigation
+
+<PageTitle>Edit Transaction</PageTitle>
+
+<div class="container mt-4">
+    <div class="row">
+        <div class="col-md-8 offset-md-2">
+            <div class="card">
+                <div class="card-header">
+                    <h3>Edit Transaction</h3>
+                </div>
+                <div class="card-body">
+                    @if (transaction == null)
+                    {
+                        <p>Loading...</p>
+                    }
+                    else
+                    {
+                        <EditForm Model="@transaction" OnValidSubmit="@HandleSubmit">
+                            <div class="row mb-3">
+                                <div class="col-md-6">
+                                    <label class="form-label">Transaction Type</label>
+                                    <InputSelect class="form-select" @bind-Value="transaction.TransactionType">
+                                        <option value="@TransactionType.Income">Income</option>
+                                        <option value="@TransactionType.Expense">Expense</option>
+                                        <option value="@TransactionType.Transfer">Transfer</option>
+                                    </InputSelect>
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label">Date</label>
+                                    <InputDate class="form-control" @bind-Value="transactionDate" />
+                                </div>
+                            </div>
+
+                            <div class="row mb-3">
+                                <div class="col-md-6">
+                                    <label class="form-label">Amount</label>
+                                    <InputNumber class="form-control" @bind-Value="amount" />
+                                    <small class="form-text text-muted">Enter positive amount (type determines +/-)</small>
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label">Account</label>
+                                    <InputSelect class="form-select" @bind-Value="transaction.AccountId">
+                                        <option value="">Select Account</option>
+                                        @foreach (var account in accounts)
+                                        {
+                                            <option value="@account.Id">@account.Name (@account.Type)</option>
+                                        }
+                                    </InputSelect>
+                                </div>
+                            </div>
+
+                            <div class="mb-3">
+                                <label class="form-label">Category</label>
+                                <InputSelect class="form-select" @bind-Value="transaction.CategoryId">
+                                    <option value="">Select Category</option>
+                                    @foreach (var category in categories)
+                                    {
+                                        <option value="@category.Id">@category.Name (@category.Type)</option>
+                                    }
+                                </InputSelect>
+                            </div>
+
+                            <div class="mb-3">
+                                <label class="form-label">Description</label>
+                                <InputText class="form-control" @bind-Value="transaction.Description" />
+                            </div>
+
+                            <div class="alert alert-info">
+                                <strong>Preview:</strong> 
+                                @if (transaction.TransactionType == TransactionType.Income)
+                                {
+                                    <span class="text-success">+@amount.ToString("C")</span>
+                                }
+                                else if (transaction.TransactionType == TransactionType.Expense)
+                                {
+                                    <span class="text-danger">-@amount.ToString("C")</span>
+                                }
+                                else
+                                {
+                                    <span class="text-info">@amount.ToString("C") (Transfer)</span>
+                                }
+                            </div>
+
+                            @if (!string.IsNullOrEmpty(errorMessage))
+                            {
+                                <div class="alert alert-danger">
+                                    @errorMessage
+                                </div>
+                            }
+
+                            <div class="d-grid gap-2">
+                                <button type="submit" class="btn btn-primary btn-lg">
+                                    <i class="bi bi-check-circle"></i> Save Changes
+                                </button>
+                                <button type="button" class="btn btn-secondary" @onclick="Cancel">
+                                    <i class="bi bi-x-circle"></i> Cancel
+                                </button>
+                            </div>
+                        </EditForm>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter]
+    public Guid Id { get; set; }
+
+    private Transaction? transaction;
+    private List<Account> accounts = new();
+    private List<Category> categories = new();
+    private decimal amount = 0;
+    private DateTime transactionDate;
+    private string errorMessage = string.Empty;
+
+    protected override async Task OnInitializedAsync()
+    {
+        transaction = await DbContext.Transactions.FindAsync(Id);
+        accounts = await DbContext.Accounts.ToListAsync();
+        categories = await DbContext.Categories.ToListAsync();
+
+        if (transaction != null)
+        {
+            amount = Math.Abs(transaction.Amount);
+            transactionDate = transaction.Date;
+        }
+    }
+
+    private async Task HandleSubmit()
+    {
+        if (transaction == null) return;
+
+        errorMessage = string.Empty;
+
+        if (transaction.AccountId == Guid.Empty)
+        {
+            errorMessage = "Please select an account.";
+            return;
+        }
+
+        if (transaction.CategoryId == Guid.Empty)
+        {
+            errorMessage = "Please select a category.";
+            return;
+        }
+
+        if (amount <= 0)
+        {
+            errorMessage = "Amount must be greater than zero.";
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(transaction.Description))
+        {
+            errorMessage = "Please enter a description.";
+            return;
+        }
+
+        try
+        {
+            // Set amount based on transaction type
+            if (transaction.TransactionType == TransactionType.Income)
+            {
+                transaction.Amount = amount;
+            }
+            else if (transaction.TransactionType == TransactionType.Expense)
+            {
+                transaction.Amount = -amount;
+            }
+            else // Transfer - keep sign as entered
+            {
+                transaction.Amount = amount;
+            }
+
+            transaction.Date = DateTime.SpecifyKind(transactionDate, DateTimeKind.Utc);
+
+            await DbContext.SaveChangesAsync();
+            Navigation.NavigateTo("/");
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Error saving transaction: {ex.Message}";
+        }
+    }
+
+    private void Cancel() => Navigation.NavigateTo("/");
+}

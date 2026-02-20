@@ -1,0 +1,6 @@
+@BudgetApp.WhatsApp_HostAddress = http://localhost:5127
+
+GET {{BudgetApp.WhatsApp_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###

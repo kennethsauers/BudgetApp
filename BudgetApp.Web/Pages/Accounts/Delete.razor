@@ -1,0 +1,201 @@
+@page "/accounts/delete/{id:guid}"
+@using BudgetApp.Domain
+@using BudgetApp.Infrastructure
+@using Microsoft.EntityFrameworkCore
+@inject BudgetDbContext DbContext
+@inject NavigationManager Navigation
+
+<PageTitle>Delete Account</PageTitle>
+
+<div class="container mt-4">
+    <div class="row">
+        <div class="col-md-6 offset-md-3">
+            <div class="card border-danger">
+                <div class="card-header bg-danger text-white">
+                    <h3><i class="bi bi-exclamation-triangle"></i> Delete Account</h3>
+                </div>
+                <div class="card-body">
+                    @if (account == null)
+                    {
+                        <p>Loading...</p>
+                    }
+                    else
+                    {
+                        <div class="alert alert-warning">
+                            <strong>Warning!</strong> You are about to delete this account.
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label">Account Name</label>
+                            <input type="text" class="form-control" value="@account.Name" disabled />
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label">Account Type</label>
+                            <input type="text" class="form-control" value="@account.Type" disabled />
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label">Current Balance</label>
+                            <input type="text" class="form-control" value="@currentBalance.ToString("C")" disabled />
+                        </div>
+
+                        @if (currentBalance != 0)
+                        {
+                            <div class="alert alert-info">
+                                <strong>Balance Transfer Required</strong>
+                                <p>This account has a balance of @currentBalance.ToString("C"). You must transfer it to another account before deletion.</p>
+                            </div>
+
+                            <div class="mb-3">
+                                <label class="form-label">Transfer Balance To</label>
+                                <select class="form-select" @bind="transferToAccountId">
+                                    <option value="">Select Account</option>
+                                    @foreach (var acc in otherAccounts)
+                                    {
+                                        <option value="@acc.Id">@acc.Name (@acc.Type)</option>
+                                    }
+                                </select>
+                            </div>
+                        }
+
+                        @if (!string.IsNullOrEmpty(errorMessage))
+                        {
+                            <div class="alert alert-danger">
+                                @errorMessage
+                            </div>
+                        }
+
+                        <div class="d-grid gap-2">
+                            <button type="button" class="btn btn-danger" @onclick="HandleDelete">
+                                <i class="bi bi-trash"></i> Delete Account
+                            </button>
+                            <button type="button" class="btn btn-secondary" @onclick="Cancel">
+                                <i class="bi bi-x-circle"></i> Cancel
+                            </button>
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter]
+    public Guid Id { get; set; }
+
+    private Account? account;
+    private List<Account> otherAccounts = new();
+    private decimal currentBalance;
+    private Guid? transferToAccountId;
+    private string errorMessage = string.Empty;
+
+    protected override async Task OnInitializedAsync()
+    {
+        account = await DbContext.Accounts.FindAsync(Id);
+        
+        if (account != null)
+        {
+            var transactions = await DbContext.Transactions
+                .Where(t => t.AccountId == Id)
+                .ToListAsync();
+            currentBalance = account.StartingBalance + transactions.Sum(t => t.Amount);
+
+            otherAccounts = await DbContext.Accounts
+                .Where(a => a.Id != Id)
+                .ToListAsync();
+        }
+    }
+
+    private async Task HandleDelete()
+    {
+        if (account == null) return;
+
+        errorMessage = string.Empty;
+
+        // Check if it's the only account
+        var accountCount = await DbContext.Accounts.CountAsync();
+        if (accountCount <= 1)
+        {
+            errorMessage = "Cannot delete the only account.";
+            return;
+        }
+
+        // If balance exists, require transfer
+        if (currentBalance != 0 && transferToAccountId == null)
+        {
+            errorMessage = $"Account has a balance of {currentBalance:C}. Please select a transfer account.";
+            return;
+        }
+
+        if (currentBalance != 0 && transferToAccountId == Id)
+        {
+            errorMessage = "Cannot transfer to the same account.";
+            return;
+        }
+
+        try
+        {
+            // Transfer balance if needed (create proper transfer with two transactions)
+            if (currentBalance != 0 && transferToAccountId != null)
+            {
+                var transferAccount = await DbContext.Accounts.FindAsync(transferToAccountId.Value);
+                if (transferAccount == null)
+                {
+                    errorMessage = "Transfer account not found.";
+                    return;
+                }
+
+                var category = await DbContext.Categories.FirstOrDefaultAsync();
+                if (category == null)
+                {
+                    errorMessage = "No categories available for transfer.";
+                    return;
+                }
+
+                var transferDate = DateTime.UtcNow;
+                
+                // Debit from closing account
+                var fromTransaction = new Transaction
+                {
+                    Id = Guid.NewGuid(),
+                    Amount = -currentBalance,
+                    Date = transferDate,
+                    Description = $"Transfer to {transferAccount.Name} (Account closure)",
+                    AccountId = Id,
+                    CategoryId = category.Id,
+                    TransactionType = TransactionType.Transfer,
+                    Source = TransactionSource.Web,
+                    CreatedAt = DateTime.UtcNow
+                };
+
+                // Credit to destination account
+                var toTransaction = new Transaction
+                {
+                    Id = Guid.NewGuid(),
+                    Amount = currentBalance,
+                    Date = transferDate,
+                    Description = $"Transfer from {account.Name} (Account closure)",
+                    AccountId = transferToAccountId.Value,
+                    CategoryId = category.Id,
+                    TransactionType = TransactionType.Transfer,
+                    Source = TransactionSource.Web,
+                    CreatedAt = DateTime.UtcNow
+                };
+
+                DbContext.Transactions.AddRange(fromTransaction, toTransaction);
+            }
+
+            DbContext.Accounts.Remove(account);
+            await DbContext.SaveChangesAsync();
+            Navigation.NavigateTo("/");
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Error deleting account: {ex.Message}";
+        }
+    }
+
+    private void Cancel() => Navigation.NavigateTo("/");
+}

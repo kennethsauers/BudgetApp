@@ -1,0 +1,67 @@
+@page "/accounts/add"
+@using BudgetApp.Domain
+@using BudgetApp.Infrastructure
+@inject BudgetDbContext DbContext
+@inject NavigationManager Navigation
+
+<PageTitle>Add Account</PageTitle>
+
+<div class="container mt-4">
+    <div class="row">
+        <div class="col-md-6 offset-md-3">
+            <div class="card">
+                <div class="card-header">
+                    <h3>Add New Account</h3>
+                </div>
+                <div class="card-body">
+                    <EditForm Model="@account" OnValidSubmit="@HandleSubmit">
+                        <div class="mb-3">
+                            <label class="form-label">Account Name</label>
+                            <InputText class="form-control" @bind-Value="account.Name" placeholder="e.g., Main Checking" />
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label">Account Type</label>
+                            <InputSelect class="form-select" @bind-Value="account.Type">
+                                <option value="@AccountType.Checking">Checking</option>
+                                <option value="@AccountType.Savings">Savings</option>
+                                <option value="@AccountType.CreditCard">Credit Card</option>
+                                <option value="@AccountType.Cash">Cash</option>
+                            </InputSelect>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label">Starting Balance</label>
+                            <InputNumber class="form-control" @bind-Value="account.StartingBalance" />
+                            <small class="form-text text-muted">Enter the current balance of this account</small>
+                        </div>
+
+                        <div class="d-grid gap-2">
+                            <button type="submit" class="btn btn-primary">
+                                <i class="bi bi-check-circle"></i> Create Account
+                            </button>
+                            <button type="button" class="btn btn-secondary" @onclick="Cancel">
+                                <i class="bi bi-x-circle"></i> Cancel
+                            </button>
+                        </div>
+                    </EditForm>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    private Account account = new() { Type = AccountType.Checking };
+
+    private async Task HandleSubmit()
+    {
+        account.Id = Guid.NewGuid();
+        account.CreatedAt = account.UpdatedAt = DateTime.UtcNow;
+        DbContext.Accounts.Add(account);
+        await DbContext.SaveChangesAsync();
+        Navigation.NavigateTo("/");
+    }
+
+    private void Cancel() => Navigation.NavigateTo("/");
+}

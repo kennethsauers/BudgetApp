@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <Sdk Name="Aspire.AppHost.Sdk" Version="9.5.2" />
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <UserSecretsId>e0924c4c-7ffe-46a3-9ab5-f21bd8a3a8bd</UserSecretsId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Aspire.Hosting.AppHost" Version="9.5.2" />
+    <PackageReference Include="Aspire.Hosting.PostgreSQL" Version="9.5.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\BudgetApp.Api\BudgetApp.Api.csproj" />
+    <ProjectReference Include="..\BudgetApp.Web\BudgetApp.Web.csproj" />
+    <ProjectReference Include="..\BudgetApp.WhatsApp\BudgetApp.WhatsApp.csproj" />
+    <ProjectReference Include="..\BudgetApp.Mcp\BudgetApp.Mcp.csproj" />
+    <ProjectReference Include="..\BudgetApp.Worker\BudgetApp.Worker.csproj" />
+  </ItemGroup>
+
+</Project>
